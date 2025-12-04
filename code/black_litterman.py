@@ -275,6 +275,81 @@ def black_litterman_optimization(
     }
 
 
+"""
+Traditional Markowitz optimization using historical mean returns.
+
+Provides a baseline to compare against the Black-Litterman portfolio.
+"""
+def markowitz_optimization(
+    tickers: List[str],
+    start_date: str = "2023-01-01",
+    min_periods: int = 252,
+    shrinkage: bool = False,
+):
+
+    # 1) Load returns data (daily)
+    print("\nCalculating covariance matrix and historical returns...")
+    returns = get_returns_for_covariance(
+        tickers=tickers,
+        start_date=start_date,
+        min_periods=min_periods,
+    )
+
+    # 2) Covariance matrix (daily)
+    if shrinkage:
+        print("Using Ledoit-Wolf shrinkage for Markowitz covariance")
+        lw = LedoitWolf()
+        cov_array = lw.fit(returns).covariance_
+        cov_matrix = pd.DataFrame(cov_array, index=returns.columns, columns=returns.columns)
+    else:
+        cov_matrix = returns.cov()
+
+    # 3) Historical mean returns (daily)
+    historical_returns_daily = returns.mean()
+    hist_ret_array = np.asarray(historical_returns_daily.values)
+
+    print("\n Optimizing portfolio weights (Markowitz)")
+
+    optimal_weights = optimize_portfolio(
+        expected_returns=hist_ret_array,
+        cov_matrix=cov_matrix.values,
+        tickers=tickers,
+    )
+
+    # 4) Portfolio metrics in daily terms, then annualize
+    port_ret_daily = optimal_weights @ hist_ret_array
+    port_var_daily = optimal_weights @ cov_matrix.values @ optimal_weights
+    port_vol_daily = np.sqrt(port_var_daily)
+
+    annual_return = port_ret_daily * 252
+    annual_volatility = port_vol_daily * np.sqrt(252)
+    sharpe_ratio = annual_return / annual_volatility if annual_volatility > 0 else 0.0
+
+    print("\n" + "=" * 70)
+    print("MARKOWITZ OPTIMIZATION RESULTS")
+    print("=" * 70)
+    print("\nPortfolio Metrics (Annualized):")
+    print(f"  Expected Return:  {annual_return:.2%}")
+    print(f"  Volatility:       {annual_volatility:.2%}")
+    print(f"  Sharpe Ratio:     {sharpe_ratio:.4f}")
+
+    print("\nOptimal Weights:")
+    for ticker, weight in zip(tickers, optimal_weights):
+        print(f"  {ticker:6s}: {weight:7.2%}")
+
+    print("=" * 70)
+
+    return {
+        "tickers": tickers,
+        "optimal_weights": pd.Series(optimal_weights, index=tickers),
+        "expected_return": annual_return,
+        "volatility": annual_volatility,
+        "sharpe_ratio": sharpe_ratio,
+        "historical_returns": historical_returns_daily * 252,  # annualized vector
+        "cov_matrix": cov_matrix,
+    }
+
+
 if __name__ == "__main__":
 
     samplePortfolio = [
